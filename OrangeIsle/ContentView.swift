@@ -2726,93 +2726,93 @@ final class MOBA3DController: ObservableObject {
     // 3D 英雄建模：身体/头/武器/披风，按职业配色
     func buildHero(color: UIColor, accent: UIColor, heroId: String = "") -> SCNNode {
         let root = SCNNode()
-        root.addChild(cylinder(0.42, 1.05, color, 0, 0.85, 0))          // 身体
-        root.addChild(sphere(0.34, UIColor(red: 1, green: 0.85, blue: 0.7, alpha: 1), 0, 1.72, 0)) // 头
-        root.addChild(cone(0.4, 0.55, accent, 0, 2.12, 0))              // 头冠/兜帽
+        root.addChildNode(cylinder(0.42, 1.05, color, 0, 0.85, 0))          // 身体
+        root.addChildNode(sphere(0.34, UIColor(red: 1, green: 0.85, blue: 0.7, alpha: 1), 0, 1.72, 0)) // 头
+        root.addChildNode(cone(0.4, 0.55, accent, 0, 2.12, 0))              // 头冠/兜帽
         let sword = box(0.09, 1.25, 0.16, UIColor.lightGray, 0.62, 1.15, 0)
         sword.eulerAngles.z = -0.5
-        root.addChild(sword)                                            // 武器
-        root.addChild(box(0.72, 1.15, 0.08, accent, 0, 0.95, -0.38))    // 披风
-        root.addChild(box(0.2, 0.62, 0.2, color, -0.22, 0.3, 0))        // 腿
-        root.addChild(box(0.2, 0.62, 0.2, color, 0.22, 0.3, 0))
+        root.addChildNode(sword)                                            // 武器
+        root.addChildNode(box(0.72, 1.15, 0.08, accent, 0, 0.95, -0.38))    // 披风
+        root.addChildNode(box(0.2, 0.62, 0.2, color, -0.22, 0.3, 0))        // 腿
+        root.addChildNode(box(0.2, 0.62, 0.2, color, 0.22, 0.3, 0))
         let ring = SCNNode(geometry: SCNTorus(ringRadius: 0.62, pipeRadius: 0.05))
         ring.geometry?.materials = [mat(accent)]
         ring.eulerAngles.x = .pi / 2
         ring.position = SCNVector3(0, 0.06, 0)
-        root.addChild(ring)                                             // 脚下光环
+        root.addChildNode(ring)                                             // 脚下光环
         // 每位英雄专属建模部件
         switch heroId {
         case "mage2":
-            root.addChild(cone(0.55, 0.95, UIColor.purple, 0, 2.35, 0))       // 法师尖帽
+            root.addChildNode(cone(0.55, 0.95, UIColor.purple, 0, 2.35, 0))       // 法师尖帽
             let staff = cylinder(0.05, 1.9, UIColor.brown, -0.62, 1.25, 0)
-            root.addChild(staff)
+            root.addChildNode(staff)
             let orb = sphere(0.24, UIColor.cyan, -0.62, 2.32, 0)
             orb.geometry?.materials.first?.emission.contents = UIColor.cyan
-            root.addChild(orb)                                                // 法杖星尘球
+            root.addChildNode(orb)                                                // 法杖星尘球
         case "archer2":
             let bow = SCNNode(geometry: SCNTorus(ringRadius: 0.62, pipeRadius: 0.05))
             bow.geometry?.materials = [mat(UIColor.brown)]
             bow.position = SCNVector3(-0.62, 1.3, 0)
-            root.addChild(bow)                                                // 长弓
-            root.addChild(cone(0.34, 0.6, UIColor.systemGreen, 0, 2.2, 0))    // 猎手兜帽
+            root.addChildNode(bow)                                                // 长弓
+            root.addChildNode(cone(0.34, 0.6, UIColor.systemGreen, 0, 2.2, 0))    // 猎手兜帽
         case "tank":
-            root.addChild(box(0.95, 1.5, 0.14, UIColor.systemBlue, 0.55, 1.05, 0.3)) // 巨盾
-            root.addChild(box(0.8, 0.35, 0.5, UIColor.lightGray, 0, 1.48, 0))        // 肩甲
+            root.addChildNode(box(0.95, 1.5, 0.14, UIColor.systemBlue, 0.55, 1.05, 0.3)) // 巨盾
+            root.addChildNode(box(0.8, 0.35, 0.5, UIColor.lightGray, 0, 1.48, 0))        // 肩甲
         case "assassin":
             let blade2 = box(0.08, 0.95, 0.14, UIColor.darkGray, -0.62, 1.1, 0)
             blade2.eulerAngles.z = 0.5
-            root.addChild(blade2)                                             // 双刃
-            root.addChild(sphere(0.4, UIColor.black, 0, 1.86, -0.08))         // 影子兜帽
+            root.addChildNode(blade2)                                             // 双刃
+            root.addChildNode(sphere(0.4, UIColor.black, 0, 1.86, -0.08))         // 影子兜帽
         case "support":
             let halo = SCNNode(geometry: SCNTorus(ringRadius: 0.34, pipeRadius: 0.045))
             halo.geometry?.materials = [mat(UIColor.yellow)]
             halo.geometry?.materials.first?.emission.contents = UIColor.yellow
             halo.eulerAngles.x = .pi / 2
             halo.position = SCNVector3(0, 2.28, 0)
-            root.addChild(halo)                                               // 圣光光环
+            root.addChildNode(halo)                                               // 圣光光环
             let wingL = box(0.85, 0.5, 0.06, UIColor.white, -0.62, 1.55, -0.3)
             wingL.eulerAngles.z = 0.55
-            root.addChild(wingL)                                              // 天使翼
+            root.addChildNode(wingL)                                              // 天使翼
             let wingR = box(0.85, 0.5, 0.06, UIColor.white, 0.62, 1.55, -0.3)
             wingR.eulerAngles.z = -0.55
-            root.addChild(wingR)
+            root.addChildNode(wingR)
         default:
             let bigSword = box(0.14, 1.7, 0.24, UIColor.orange, 0.7, 1.35, 0)
             bigSword.eulerAngles.z = -0.45
             bigSword.geometry?.materials.first?.emission.contents = UIColor.orange
-            root.addChild(bigSword)                                           // 橙光巨剑
+            root.addChildNode(bigSword)                                           // 橙光巨剑
         }
         return root
     }
     func buildTower(color: UIColor) -> SCNNode {
         let root = SCNNode()
-        root.addChild(cylinder(1.15, 3.6, UIColor(red: 0.55, green: 0.52, blue: 0.5, alpha: 1), 0, 1.8, 0))
-        root.addChild(cylinder(1.45, 0.55, color, 0, 3.85, 0))
-        root.addChild(cone(1.35, 1.5, color, 0, 4.85, 0))
+        root.addChildNode(cylinder(1.15, 3.6, UIColor(red: 0.55, green: 0.52, blue: 0.5, alpha: 1), 0, 1.8, 0))
+        root.addChildNode(cylinder(1.45, 0.55, color, 0, 3.85, 0))
+        root.addChildNode(cone(1.35, 1.5, color, 0, 4.85, 0))
         let gem = sphere(0.42, color, 0, 3.1, 0)
         gem.geometry?.materials.first?.emission.contents = color
-        root.addChild(gem)
+        root.addChildNode(gem)
         return root
     }
     func buildCrystal(color: UIColor) -> SCNNode {
         let root = SCNNode()
-        root.addChild(cylinder(1.9, 0.8, UIColor.darkGray, 0, 0.4, 0))
+        root.addChildNode(cylinder(1.9, 0.8, UIColor.darkGray, 0, 0.4, 0))
         let c = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: 1.25, height: 4.6))
         c.geometry?.materials = [mat(color)]
         c.geometry?.materials.first?.emission.contents = color
         c.position = SCNVector3(0, 3.1, 0)
         c.castsShadow = true
-        root.addChild(c)
+        root.addChildNode(c)
         c.runAction(SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 6)))
         return root
     }
     func buildTree(_ x: Float, _ z: Float) {
         let t = SCNNode()
-        t.addChild(cylinder(0.22, 1.1, UIColor.brown, 0, 0.55, 0))
-        t.addChild(sphere(0.95, UIColor(red: 0.16, green: 0.5, blue: 0.22, alpha: 1), 0, 1.75, 0))
+        t.addChildNode(cylinder(0.22, 1.1, UIColor.brown, 0, 0.55, 0))
+        t.addChildNode(sphere(0.95, UIColor(red: 0.16, green: 0.5, blue: 0.22, alpha: 1), 0, 1.75, 0))
         for i in 0..<5 {
             let a = Float(i) * 1.26
-            t.addChild(sphere(0.16, UIColor.orange, cos(a) * 0.8, 1.55 + sin(a) * 0.35, sin(a) * 0.8))
+            t.addChildNode(sphere(0.16, UIColor.orange, cos(a) * 0.8, 1.55 + sin(a) * 0.35, sin(a) * 0.8))
         }
         t.position = SCNVector3(x, 0, z)
         scene.rootNode.addChildNode(t)
