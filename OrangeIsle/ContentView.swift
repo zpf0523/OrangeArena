@@ -2063,39 +2063,39 @@ struct MOBAHeroDef: Identifiable {
     var hp: Int; var atk: Int; var speed: CGFloat
     var skill1: String; var skill1Desc: String
     var skill2: String; var skill2Desc: String
-    var ult: String; var ultDesc: String
+    var ult: String; var ultDesc: String; var story: String = ""
 }
 let mobaHeroes: [MOBAHeroDef] = [
     MOBAHeroDef(id: "blade", name: "橙刃剑圣·凌锋", emoji: "⚔️", role: "战士",
                 hp: 3200, atk: 210, speed: 340,
                 skill1: "裂空斩", skill1Desc: "向前挥出剑气，伤害180+攻击加成",
                 skill2: "疾风步", skill2Desc: "加速并下次普攻暴击",
-                ult: "万剑归宗", ultDesc: "大范围剑雨，伤害600"),
+                ult: "万剑归宗", ultDesc: "大范围剑雨，伤害600", story: "橙刃剑圣·凌锋：黄金橙树守卫队长，裂隙之夜一剑斩断混沌触手，剑刃至今燃着橙光。"),
     MOBAHeroDef(id: "mage2", name: "星尘法皇·奥罗拉", emoji: "🧙", role: "法师",
                 hp: 2400, atk: 260, speed: 320,
                 skill1: "星尘弹", skill1Desc: "发射法球，伤害240",
                 skill2: "陨石术", skill2Desc: "范围陨石，伤害320",
-                ult: "星河倾泻", ultDesc: "超大范围星雨，伤害750"),
+                ult: "星河倾泻", ultDesc: "超大范围星雨，伤害750", story: "星尘法皇·奥罗拉：观星塔最后的传人，预言十九枚英雄之心重聚之日，星河将为王国倾泻。"),
     MOBAHeroDef(id: "archer2", name: "苍穹射手·满月", emoji: "🏹", role: "射手",
                 hp: 2500, atk: 240, speed: 350,
                 skill1: "穿云箭", skill1Desc: "直线穿透箭，伤害220",
                 skill2: "箭雨", skill2Desc: "范围箭雨，伤害280",
-                ult: "万箭穿心", ultDesc: "全屏箭雨，伤害680"),
+                ult: "万箭穿心", ultDesc: "全屏箭雨，伤害680", story: "苍穹射手·满月：边境猎手之女，箭术通神，满月之夜一箭射落毒雾部落的战旗。"),
     MOBAHeroDef(id: "tank", name: "圣盾坦克·铁壁", emoji: "🛡️", role: "坦克",
                 hp: 4600, atk: 150, speed: 310,
                 skill1: "盾击", skill1Desc: "击退身前敌人，伤害150",
                 skill2: "圣光壁垒", skill2Desc: "回血400并加速",
-                ult: "大地崩裂", ultDesc: "范围眩晕伤害450"),
+                ult: "大地崩裂", ultDesc: "范围眩晕伤害450", story: "圣盾坦克·铁壁：王国第一面盾，部落围城七日未退一步，盾面刻满守卫的名字。"),
     MOBAHeroDef(id: "assassin", name: "影橘刺客·夜叉", emoji: "🥷", role: "刺客",
                 hp: 2600, atk: 290, speed: 390,
                 skill1: "影袭", skill1Desc: "突进斩击，伤害280",
                 skill2: "影分身", skill2Desc: "分身环绕伤害300",
-                ult: "千刃绝杀", ultDesc: "大范围千刃，伤害800"),
+                ult: "千刃绝杀", ultDesc: "大范围千刃，伤害800", story: "影橘刺客·夜叉：裂隙中长大的孤儿，影子是他唯一的伙伴，出手从不见第二刀。"),
     MOBAHeroDef(id: "support", name: "圣光辅助·安娜", emoji: "⛪", role: "辅助",
                 hp: 2800, atk: 170, speed: 330,
                 skill1: "圣光弹", skill1Desc: "伤害160并减速敌人",
                 skill2: "治愈之光", skill2Desc: "回复自身和友军350",
-                ult: "天使降临", ultDesc: "大范围伤害500并回血"),
+                ult: "天使降临", ultDesc: "大范围伤害500并回血", story: "圣光辅助·安娜：神殿祭司，橙光碎裂时以自身为烛，照亮了整座王国的撤退之路。"),
 ]
 
 final class MOBAUnit {
@@ -2334,6 +2334,16 @@ final class MOBAScene: SKScene {
             }
         }
     }
+    func heroFxColor() -> UIColor {
+        switch hero.id {
+        case "mage2": return .cyan
+        case "archer2": return .systemGreen
+        case "tank": return .systemBlue
+        case "assassin": return .systemRed
+        case "support": return .systemPink
+        default: return .orange
+        }
+    }
     func basicAttack() {
         guard player.hp > 0, player.attackCd <= 0 else { return }
         player.attackCd = 0.55
@@ -2548,6 +2558,7 @@ struct MOBAScreen: View {
                         VStack(spacing: 8) {
                             Text(hero.emoji).font(.system(size: 58))
                             Text(hero.name).font(.headline).foregroundColor(.white)
+                            Text(hero.story).font(.caption2).foregroundColor(.white.opacity(0.85))
                             Text("\(hero.role) · ❤️\(hero.hp) ⚔️\(hero.atk)")
                                 .font(.caption).foregroundColor(.yellow)
                             Text("1技能【\(hero.skill1)】\(hero.skill1Desc)")
@@ -2713,7 +2724,7 @@ final class MOBA3DController: ObservableObject {
         return n
     }
     // 3D 英雄建模：身体/头/武器/披风，按职业配色
-    func buildHero(color: UIColor, accent: UIColor) -> SCNNode {
+    func buildHero(color: UIColor, accent: UIColor, heroId: String = "") -> SCNNode {
         let root = SCNNode()
         root.addChild(cylinder(0.42, 1.05, color, 0, 0.85, 0))          // 身体
         root.addChild(sphere(0.34, UIColor(red: 1, green: 0.85, blue: 0.7, alpha: 1), 0, 1.72, 0)) // 头
@@ -2729,6 +2740,48 @@ final class MOBA3DController: ObservableObject {
         ring.eulerAngles.x = .pi / 2
         ring.position = SCNVector3(0, 0.06, 0)
         root.addChild(ring)                                             // 脚下光环
+        // 每位英雄专属建模部件
+        switch heroId {
+        case "mage2":
+            root.addChild(cone(0.55, 0.95, UIColor.purple, 0, 2.35, 0))       // 法师尖帽
+            let staff = cylinder(0.05, 1.9, UIColor.brown, -0.62, 1.25, 0)
+            root.addChild(staff)
+            let orb = sphere(0.24, UIColor.cyan, -0.62, 2.32, 0)
+            orb.geometry?.materials.first?.emission.contents = UIColor.cyan
+            root.addChild(orb)                                                // 法杖星尘球
+        case "archer2":
+            let bow = SCNNode(geometry: SCNTorus(ringRadius: 0.62, pipeRadius: 0.05))
+            bow.geometry?.materials = [mat(UIColor.brown)]
+            bow.position = SCNVector3(-0.62, 1.3, 0)
+            root.addChild(bow)                                                // 长弓
+            root.addChild(cone(0.34, 0.6, UIColor.systemGreen, 0, 2.2, 0))    // 猎手兜帽
+        case "tank":
+            root.addChild(box(0.95, 1.5, 0.14, UIColor.systemBlue, 0.55, 1.05, 0.3)) // 巨盾
+            root.addChild(box(0.8, 0.35, 0.5, UIColor.lightGray, 0, 1.48, 0))        // 肩甲
+        case "assassin":
+            let blade2 = box(0.08, 0.95, 0.14, UIColor.darkGray, -0.62, 1.1, 0)
+            blade2.eulerAngles.z = 0.5
+            root.addChild(blade2)                                             // 双刃
+            root.addChild(sphere(0.4, UIColor.black, 0, 1.86, -0.08))         // 影子兜帽
+        case "support":
+            let halo = SCNNode(geometry: SCNTorus(ringRadius: 0.34, pipeRadius: 0.045))
+            halo.geometry?.materials = [mat(UIColor.yellow)]
+            halo.geometry?.materials.first?.emission.contents = UIColor.yellow
+            halo.eulerAngles.x = .pi / 2
+            halo.position = SCNVector3(0, 2.28, 0)
+            root.addChild(halo)                                               // 圣光光环
+            let wingL = box(0.85, 0.5, 0.06, UIColor.white, -0.62, 1.55, -0.3)
+            wingL.eulerAngles.z = 0.55
+            root.addChild(wingL)                                              // 天使翼
+            let wingR = box(0.85, 0.5, 0.06, UIColor.white, 0.62, 1.55, -0.3)
+            wingR.eulerAngles.z = -0.55
+            root.addChild(wingR)
+        default:
+            let bigSword = box(0.14, 1.7, 0.24, UIColor.orange, 0.7, 1.35, 0)
+            bigSword.eulerAngles.z = -0.45
+            bigSword.geometry?.materials.first?.emission.contents = UIColor.orange
+            root.addChild(bigSword)                                           // 橙光巨剑
+        }
         return root
     }
     func buildTower(color: UIColor) -> SCNNode {
@@ -2837,7 +2890,7 @@ final class MOBA3DController: ObservableObject {
             "assassin": (.darkGray, .red), "support": (.white, .systemPink),
         ]
         let c = colors[hero.id] ?? (.orange, .yellow)
-        playerNode = buildHero(color: c.0, accent: c.1)
+        playerNode = buildHero(color: c.0, accent: c.1, heroId: hero.id)
         playerNode.position = SCNVector3(-31, 0, 0)
         scene.rootNode.addChildNode(playerNode)
         // AI 队友与对手
@@ -2938,6 +2991,16 @@ final class MOBA3DController: ObservableObject {
             }
         }
     }
+    func heroFxColor() -> UIColor {
+        switch hero.id {
+        case "mage2": return .cyan
+        case "archer2": return .systemGreen
+        case "tank": return .systemBlue
+        case "assassin": return .systemRed
+        case "support": return .systemPink
+        default: return .orange
+        }
+    }
     func basicAttack() {
         guard attackCd <= 0, hp > 0 else { return }
         attackCd = 0.55
@@ -2951,18 +3014,18 @@ final class MOBA3DController: ObservableObject {
         case 1:
             guard cd1 <= 0 else { return }
             cd1 = 5
-            fxRing(color: .cyan, radius: 3.2)
+            fxRing(color: heroFxColor(), radius: 3.2)
             damageEnemies(radius: 7.5, dmg: 220 + level * 30)
         case 2:
             guard cd2 <= 0 else { return }
             cd2 = 9
-            fxRing(color: .purple, radius: 4)
+            fxRing(color: heroFxColor(), radius: 4)
             damageEnemies(radius: 8.5, dmg: 340 + level * 38)
             if hero.id == "tank" || hero.id == "support" { hp = min(hp + 380, maxHp) }
         default:
             guard cdUlt <= 0, level >= 4 else { return }
             cdUlt = 28
-            fxRing(color: .orange, radius: 5.5)
+            fxRing(color: heroFxColor(), radius: 5.5)
             fxRing(color: .yellow, radius: 3.5)
             damageEnemies(radius: 11.5, dmg: 700 + level * 55)
         }
