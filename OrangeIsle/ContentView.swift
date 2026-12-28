@@ -874,11 +874,11 @@ struct GameScreen: View {
                                 let len = max(sqrt(dx*dx + dy*dy), 1)
                                 let capped = min(len, 48)
                                 joyOffset = CGSize(width: dx / len * capped, height: dy / len * capped)
-                                scene?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
+                                controller?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
                             }
                             .onEnded { _ in
                                 joyOffset = .zero
-                                scene?.moveVec = .zero
+                                controller?.moveVec = .zero
                             })
                         .padding(.leading, 90).padding(.bottom, 26)
                         Spacer()
@@ -2432,7 +2432,7 @@ struct MOBAScreen: View {
     @ObservedObject var store: GameStore
     var onClose: () -> Void
     @State var selected: MOBAHeroDef? = nil
-    @State var scene: MOBAScene? = nil
+    @State var controller: MOBA3DController? = nil
     @State var hp = 0; @State var maxHp = 1; @State var gold = 300
     @State var level = 1; @State var kills = 0; @State var deaths = 0
     @State var ultCd = 0
@@ -2444,7 +2444,7 @@ struct MOBAScreen: View {
             if let hero = selected {
                 GeometryReader { geo in
                     ZStack {
-                        if let scene = scene { SpriteView(scene: scene).ignoresSafeArea() }
+                        if let controller = controller { MOBA3DView(controller: controller).ignoresSafeArea() }
                         VStack {
                             HStack(spacing: 8) {
                                 pill("\(hero.emoji) \(hero.name) Lv.\(level)")
@@ -2470,16 +2470,16 @@ struct MOBAScreen: View {
                                         let len = max(sqrt(dx*dx + dy*dy), 1)
                                         let capped = min(len, 48)
                                         joyOffset = CGSize(width: dx / len * capped, height: dy / len * capped)
-                                        scene?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
+                                        controller?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
                                     }
-                                    .onEnded { _ in joyOffset = .zero; scene?.moveVec = .zero })
+                                    .onEnded { _ in joyOffset = .zero; controller?.moveVec = .zero })
                                 .padding(.leading, 36)
                                 Spacer()
                                 HStack(alignment: .bottom, spacing: 14) {
-                                    skillButton("1️⃣", hero.skill1, 64) { scene?.castSkill(1) }
-                                    skillButton("2️⃣", hero.skill2, 64) { scene?.castSkill(2) }
-                                    skillButton("🌟", ultCd > 0 ? "大招\(ultCd)s" : hero.ult, 76) { scene?.castSkill(3) }
-                                    skillButton("⚔️", "普攻", 92) { scene?.basicAttack() }
+                                    skillButton("1️⃣", hero.skill1, 64) { controller?.castSkill(1) }
+                                    skillButton("2️⃣", hero.skill2, 64) { controller?.castSkill(2) }
+                                    skillButton("🌟", ultCd > 0 ? "大招\(ultCd)s" : hero.ult, 76) { controller?.castSkill(3) }
+                                    skillButton("⚔️", "普攻", 92) { controller?.basicAttack() }
                                 }.padding(.trailing, 30)
                             }.padding(.bottom, 24)
                         }
@@ -2509,25 +2509,25 @@ struct MOBAScreen: View {
                         }
                     }
                     .onAppear {
-                        if scene == nil {
-                            let s = MOBAScene(size: geo.size)
-                            s.scaleMode = .resizeFill
-                            s.hero = hero
-                            s.hudUpdate = { h, mh, g, lv, k, d, cd in
+                        if controller == nil {
+                            let c = MOBA3DController()
+                            c.onHUD = { h, mh, g, lv, k, d, cd in
                                 DispatchQueue.main.async {
                                     hp = h; maxHp = mh; gold = g; level = lv
                                     kills = k; deaths = d; ultCd = cd
                                 }
                             }
-                            s.onEnd = { win, k, d in
+                            c.onEnd = { win, k, d in
                                 DispatchQueue.main.async {
                                     kills = k; deaths = d
                                     result = win ? "🏆 胜利！" : "💔 失败"
                                 }
                             }
-                            scene = s
+                            c.setup(hero: hero)
+                            controller = c
                         }
                     }
+                    .onDisappear { controller?.stop() }
                 }
             } else {
                 heroSelect
@@ -2652,4 +2652,414 @@ struct IntroView: View {
         }
         .onAppear { withAnimation(.easeIn(duration: 0.9)) { opacity = 1 } }
     }
+}
+
+// MARK: - 3D 立体峡谷（SceneKit 真3D建模：地形/英雄/防御塔/水晶/光影）
+import SceneKit
+
+final class MOBA3DController: ObservableObject {
+    var scene = SCNScene()
+    var playerNode = SCNNode()
+    var moveVec = CGVector.zero
+    var facing: CGFloat = 1
+    var hero: MOBAHeroDef = mobaHeroes[0]
+    var hp = 3000; var maxHp = 3000; var gold = 300; var level = 1
+    var kills = 0; var deaths = 0
+    var onHUD: ((Int, Int, Int, Int, Int, Int, Int) -> Void)?
+    var onEnd: ((Bool, Int, Int) -> Void)?
+    var timer: Timer?
+    var enemies: [(node: SCNNode, hp: Int, atk: Int, kind: String, laneZ: Float)] = []
+    var allies: [(node: SCNNode, hp: Int, atk: Int, laneZ: Float)] = []
+    var attackCd: Double = 0
+    var cd1: Double = 0; var cd2: Double = 0; var cdUlt: Double = 0
+    var waveTimer: Double = 4
+    var gameOver = false
+    var walkPhase: Float = 0
+
+    func mat(_ color: UIColor) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.diffuse.contents = color
+        m.specular.contents = UIColor.white
+        m.shininess = 0.35
+        return m
+    }
+    func box(_ w: CGFloat, _ h: CGFloat, _ d: CGFloat, _ color: UIColor,
+             _ x: Float, _ y: Float, _ z: Float) -> SCNNode {
+        let n = SCNNode(geometry: SCNBox(width: w, height: h, length: d, chamferRadius: 0.04))
+        n.geometry?.materials = [mat(color)]
+        n.position = SCNVector3(x, y, z)
+        n.castsShadow = true
+        return n
+    }
+    func sphere(_ r: CGFloat, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float) -> SCNNode {
+        let n = SCNNode(geometry: SCNSphere(radius: r))
+        n.geometry?.materials = [mat(color)]
+        n.position = SCNVector3(x, y, z)
+        n.castsShadow = true
+        return n
+    }
+    func cone(_ r: CGFloat, _ h: CGFloat, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float) -> SCNNode {
+        let n = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: r, height: h))
+        n.geometry?.materials = [mat(color)]
+        n.position = SCNVector3(x, y, z)
+        n.castsShadow = true
+        return n
+    }
+    func cylinder(_ r: CGFloat, _ h: CGFloat, _ color: UIColor, _ x: Float, _ y: Float, _ z: Float) -> SCNNode {
+        let n = SCNNode(geometry: SCNCylinder(radius: r, height: h))
+        n.geometry?.materials = [mat(color)]
+        n.position = SCNVector3(x, y, z)
+        n.castsShadow = true
+        return n
+    }
+    // 3D 英雄建模：身体/头/武器/披风，按职业配色
+    func buildHero(color: UIColor, accent: UIColor) -> SCNNode {
+        let root = SCNNode()
+        root.addChild(cylinder(0.42, 1.05, color, 0, 0.85, 0))          // 身体
+        root.addChild(sphere(0.34, UIColor(red: 1, green: 0.85, blue: 0.7, alpha: 1), 0, 1.72, 0)) // 头
+        root.addChild(cone(0.4, 0.55, accent, 0, 2.12, 0))              // 头冠/兜帽
+        let sword = box(0.09, 1.25, 0.16, UIColor.lightGray, 0.62, 1.15, 0)
+        sword.eulerAngles.z = -0.5
+        root.addChild(sword)                                            // 武器
+        root.addChild(box(0.72, 1.15, 0.08, accent, 0, 0.95, -0.38))    // 披风
+        root.addChild(box(0.2, 0.62, 0.2, color, -0.22, 0.3, 0))        // 腿
+        root.addChild(box(0.2, 0.62, 0.2, color, 0.22, 0.3, 0))
+        let ring = SCNNode(geometry: SCNTorus(ringRadius: 0.62, pipeRadius: 0.05))
+        ring.geometry?.materials = [mat(accent)]
+        ring.eulerAngles.x = .pi / 2
+        ring.position = SCNVector3(0, 0.06, 0)
+        root.addChild(ring)                                             // 脚下光环
+        return root
+    }
+    func buildTower(color: UIColor) -> SCNNode {
+        let root = SCNNode()
+        root.addChild(cylinder(1.15, 3.6, UIColor(red: 0.55, green: 0.52, blue: 0.5, alpha: 1), 0, 1.8, 0))
+        root.addChild(cylinder(1.45, 0.55, color, 0, 3.85, 0))
+        root.addChild(cone(1.35, 1.5, color, 0, 4.85, 0))
+        let gem = sphere(0.42, color, 0, 3.1, 0)
+        gem.geometry?.materials.first?.emission.contents = color
+        root.addChild(gem)
+        return root
+    }
+    func buildCrystal(color: UIColor) -> SCNNode {
+        let root = SCNNode()
+        root.addChild(cylinder(1.9, 0.8, UIColor.darkGray, 0, 0.4, 0))
+        let c = SCNNode(geometry: SCNCone(topRadius: 0, bottomRadius: 1.25, height: 4.6))
+        c.geometry?.materials = [mat(color)]
+        c.geometry?.materials.first?.emission.contents = color
+        c.position = SCNVector3(0, 3.1, 0)
+        c.castsShadow = true
+        root.addChild(c)
+        c.runAction(SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 6)))
+        return root
+    }
+    func buildTree(_ x: Float, _ z: Float) {
+        let t = SCNNode()
+        t.addChild(cylinder(0.22, 1.1, UIColor.brown, 0, 0.55, 0))
+        t.addChild(sphere(0.95, UIColor(red: 0.16, green: 0.5, blue: 0.22, alpha: 1), 0, 1.75, 0))
+        for i in 0..<5 {
+            let a = Float(i) * 1.26
+            t.addChild(sphere(0.16, UIColor.orange, cos(a) * 0.8, 1.55 + sin(a) * 0.35, sin(a) * 0.8))
+        }
+        t.position = SCNVector3(x, 0, z)
+        scene.rootNode.addChildNode(t)
+    }
+    func setup(hero: MOBAHeroDef) {
+        self.hero = hero
+        hp = hero.hp; maxHp = hero.hp
+        scene.background.contents = UIColor(red: 0.55, green: 0.78, blue: 0.95, alpha: 1)
+        scene.fogColor = UIColor(red: 0.7, green: 0.85, blue: 0.95, alpha: 1)
+        scene.fogStartDistance = 55
+        scene.fogEndDistance = 130
+        // 光照：太阳光+环境光+阴影
+        let sun = SCNNode()
+        sun.light = SCNLight()
+        sun.light?.type = .directional
+        sun.light?.intensity = 1150
+        sun.light?.castsShadow = true
+        sun.light?.shadowRadius = 4
+        sun.eulerAngles = SCNVector3(-0.95, 0.6, 0)
+        scene.rootNode.addChildNode(sun)
+        let ambient = SCNNode()
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        ambient.light?.intensity = 420
+        scene.rootNode.addChildNode(ambient)
+        // 相机（45度俯视跟随）
+        let cam = SCNNode()
+        cam.camera = SCNCamera()
+        cam.camera?.zFar = 220
+        cam.name = "camera"
+        scene.rootNode.addChildNode(cam)
+        // 地形
+        let ground = box(78, 0.5, 46, UIColor(red: 0.24, green: 0.55, blue: 0.3, alpha: 1), 0, -0.26, 0)
+        ground.castsShadow = false
+        scene.rootNode.addChildNode(ground)
+        for laneZ: Float in [-14, 0, 14] {
+            let road = box(78, 0.12, 4.6, UIColor(red: 0.78, green: 0.7, blue: 0.52, alpha: 1), 0, 0.02, laneZ)
+            road.castsShadow = false
+            scene.rootNode.addChildNode(road)
+        }
+        let river = box(5.2, 0.14, 46, UIColor(red: 0.22, green: 0.55, blue: 0.9, alpha: 1), 0, 0.03, 0)
+        river.castsShadow = false
+        scene.rootNode.addChildNode(river)
+        // 树木野区
+        for _ in 0..<90 {
+            let x = Float.random(in: -37...37), z = Float.random(in: -21...21)
+            if abs(z) < 3 || abs(abs(z) - 14) < 3 || abs(x) < 3.4 { continue }
+            buildTree(x, z)
+        }
+        // 基地水晶+防御塔
+        for team in 0...1 {
+            let dir: Float = team == 0 ? -1 : 1
+            let color: UIColor = team == 0 ? .systemBlue : .systemRed
+            let crystal = buildCrystal(color: color)
+            crystal.position = SCNVector3(dir * 35, 0, 0)
+            scene.rootNode.addChildNode(crystal)
+            if team == 1 {
+                enemies.append((crystal, 6000, 260, "crystal", 0))
+            }
+            for laneZ: Float in [-14, 0, 14] {
+                for tx: Float in [24, 11] {
+                    let tower = buildTower(color: color)
+                    tower.position = SCNVector3(dir * tx, 0, laneZ)
+                    scene.rootNode.addChildNode(tower)
+                    if team == 1 {
+                        enemies.append((tower, 3000, 230, "tower", laneZ))
+                    }
+                }
+            }
+        }
+        // 玩家英雄
+        let colors: [String: (UIColor, UIColor)] = [
+            "blade": (.orange, .yellow), "mage2": (.purple, .cyan),
+            "archer2": (.systemGreen, .yellow), "tank": (.systemBlue, .white),
+            "assassin": (.darkGray, .red), "support": (.white, .systemPink),
+        ]
+        let c = colors[hero.id] ?? (.orange, .yellow)
+        playerNode = buildHero(color: c.0, accent: c.1)
+        playerNode.position = SCNVector3(-31, 0, 0)
+        scene.rootNode.addChildNode(playerNode)
+        // AI 队友与对手
+        for i in 0..<4 {
+            let h = mobaHeroes[(i + 1) % mobaHeroes.count]
+            let n = buildHero(color: .systemBlue, accent: .cyan)
+            let laneZ: Float = [-14, 0, 14][i % 3]
+            n.position = SCNVector3(-31, 0, laneZ)
+            scene.rootNode.addChildNode(n)
+            allies.append((n, h.hp, h.atk, laneZ))
+        }
+        for i in 0..<5 {
+            let h = mobaHeroes[i % mobaHeroes.count]
+            let n = buildHero(color: .systemRed, accent: .orange)
+            let laneZ: Float = [-14, 0, 14][i % 3]
+            n.position = SCNVector3(31, 0, laneZ)
+            scene.rootNode.addChildNode(n)
+            enemies.append((n, h.hp, h.atk, "hero", laneZ))
+        }
+        updateCamera()
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            self?.tick(1.0 / 30.0)
+        }
+    }
+    func updateCamera() {
+        if let cam = scene.rootNode.childNode(withName: "camera", recursively: false) {
+            cam.position = SCNVector3(playerNode.position.x, 26, playerNode.position.z + 19)
+            cam.look(at: playerNode.position)
+        }
+    }
+    func dist(_ a: SCNVector3, _ b: SCNVector3) -> Float {
+        let dx = a.x - b.x, dz = a.z - b.z
+        return sqrt(dx * dx + dz * dz)
+    }
+    func spawnWave() {
+        for laneZ: Float in [-14, 0, 14] {
+            for i in 0..<3 {
+                let ally = buildHero(color: .systemTeal, accent: .white)
+                ally.scale = SCNVector3(0.62, 0.62, 0.62)
+                ally.position = SCNVector3(-32, 0, laneZ + Float(i - 1) * 1.6)
+                scene.rootNode.addChildNode(ally)
+                allies.append((ally, 700, 65, laneZ))
+                let enemy = buildHero(color: .systemPink, accent: .white)
+                enemy.scale = SCNVector3(0.62, 0.62, 0.62)
+                enemy.position = SCNVector3(32, 0, laneZ + Float(i - 1) * 1.6)
+                scene.rootNode.addChildNode(enemy)
+                enemies.append((enemy, 700, 65, "minion", laneZ))
+            }
+        }
+    }
+    func fxRing(color: UIColor, radius: CGFloat) {
+        let ring = SCNNode(geometry: SCNTorus(ringRadius: radius, pipeRadius: 0.16))
+        ring.geometry?.materials = [mat(color)]
+        ring.geometry?.materials.first?.emission.contents = color
+        ring.eulerAngles.x = .pi / 2
+        ring.position = SCNVector3(playerNode.position.x, 0.5, playerNode.position.z)
+        scene.rootNode.addChildNode(ring)
+        ring.runAction(SCNAction.sequence([
+            SCNAction.group([SCNAction.scale(to: 1.9, duration: 0.4),
+                             SCNAction.fadeOut(duration: 0.4)]),
+            SCNAction.removeFromParentNode()
+        ]))
+        // 粒子火花
+        for _ in 0..<14 {
+            let s = sphere(0.13, color, playerNode.position.x, 1.2, playerNode.position.z)
+            s.geometry?.materials.first?.emission.contents = color
+            scene.rootNode.addChildNode(s)
+            let a = Float.random(in: 0...(2 * .pi))
+            s.runAction(SCNAction.sequence([
+                SCNAction.moveBy(x: CGFloat(cos(a) * Float(radius)), y: 1.6,
+                                 z: CGFloat(sin(a) * Float(radius)), duration: 0.45),
+                SCNAction.removeFromParentNode()
+            ]))
+        }
+    }
+    func damageEnemies(radius: Float, dmg: Int) {
+        var dead: [Int] = []
+        for (i, e) in enemies.enumerated() {
+            if dist(e.node.position, playerNode.position) < radius {
+                enemies[i].hp -= dmg
+                e.node.runAction(SCNAction.sequence([
+                    SCNAction.moveBy(x: CGFloat(facing) * 0.5, y: 0.35, z: 0, duration: 0.1),
+                    SCNAction.moveBy(x: 0, y: -0.35, z: 0, duration: 0.12)
+                ]))
+                if enemies[i].hp <= 0 { dead.append(i) }
+            }
+        }
+        for i in dead.sorted(by: >) {
+            let e = enemies.remove(at: i)
+            e.node.removeFromParentNode()
+            if e.kind == "crystal" {
+                gameOver = true
+                onEnd?(true, kills, deaths)
+            } else {
+                gold += e.kind == "hero" ? 300 : e.kind == "tower" ? 250 : 45
+                if e.kind == "hero" { kills += 1 }
+                level = min(15, 1 + kills / 2 + gold / 900)
+            }
+        }
+    }
+    func basicAttack() {
+        guard attackCd <= 0, hp > 0 else { return }
+        attackCd = 0.55
+        playerNode.runAction(SCNAction.rotateBy(x: 0, y: CGFloat(facing) * 1.4, z: 0, duration: 0.16))
+        fxRing(color: .yellow, radius: 1.5)
+        damageEnemies(radius: 4.6, dmg: hero.atk + level * 20)
+    }
+    func castSkill(_ index: Int) {
+        guard hp > 0 else { return }
+        switch index {
+        case 1:
+            guard cd1 <= 0 else { return }
+            cd1 = 5
+            fxRing(color: .cyan, radius: 3.2)
+            damageEnemies(radius: 7.5, dmg: 220 + level * 30)
+        case 2:
+            guard cd2 <= 0 else { return }
+            cd2 = 9
+            fxRing(color: .purple, radius: 4)
+            damageEnemies(radius: 8.5, dmg: 340 + level * 38)
+            if hero.id == "tank" || hero.id == "support" { hp = min(hp + 380, maxHp) }
+        default:
+            guard cdUlt <= 0, level >= 4 else { return }
+            cdUlt = 28
+            fxRing(color: .orange, radius: 5.5)
+            fxRing(color: .yellow, radius: 3.5)
+            damageEnemies(radius: 11.5, dmg: 700 + level * 55)
+        }
+    }
+    func tick(_ dt: Double) {
+        guard !gameOver else { return }
+        attackCd -= dt; cd1 -= dt; cd2 -= dt; cdUlt -= dt
+        waveTimer -= dt
+        if waveTimer <= 0 { waveTimer = 24; spawnWave() }
+        // 玩家移动+走路摆动
+        if hp > 0 {
+            let speed = Float(hero.speed) / 42
+            playerNode.position.x += Float(moveVec.dx) * speed * Float(dt)
+            playerNode.position.z -= Float(moveVec.dy) * speed * Float(dt)
+            playerNode.position.x = min(max(playerNode.position.x, -37), 37)
+            playerNode.position.z = min(max(playerNode.position.z, -21), 21)
+            if moveVec.dx != 0 {
+                facing = moveVec.dx > 0 ? 1 : -1
+                playerNode.eulerAngles.y = atan2(Float(moveVec.dx), -Float(moveVec.dy))
+            }
+            if moveVec.dx != 0 || moveVec.dy != 0 {
+                walkPhase += Float(dt) * 11
+                playerNode.position.y = abs(sin(walkPhase)) * 0.16
+            } else {
+                playerNode.position.y = 0
+            }
+            if playerNode.position.x < -33 { hp = min(hp + 14, maxHp) } // 泉水
+        }
+        updateCamera()
+        // 敌人 AI：沿线推进，靠近攻击玩家/队友
+        for i in enemies.indices {
+            let e = enemies[i]
+            if e.kind == "tower" || e.kind == "crystal" {
+                if dist(e.node.position, playerNode.position) < 8.5 && hp > 0 {
+                    hp -= Int(Double(e.atk) * dt)
+                    if hp <= 0 {
+                        deaths += 1
+                        hp = maxHp
+                        playerNode.position = SCNVector3(-31, 0, 0)
+                    }
+                }
+                continue
+            }
+            let d = dist(e.node.position, playerNode.position)
+            if d < 4.2 && hp > 0 {
+                hp -= Int(Double(e.atk) * dt * 0.8)
+                if hp <= 0 {
+                    deaths += 1
+                    hp = maxHp
+                    playerNode.position = SCNVector3(-31, 0, 0)
+                }
+            } else {
+                let goal = SCNVector3(-35, 0, e.laneZ)
+                let gd = max(dist(goal, e.node.position), 0.01)
+                let sp: Float = e.kind == "hero" ? 3.4 : 2.5
+                e.node.position.x += (goal.x - e.node.position.x) / gd * sp * Float(dt)
+                e.node.position.z += (goal.z - e.node.position.z) / gd * sp * Float(dt)
+                e.node.position.y = abs(sin(walkPhase + Float(i))) * 0.12
+            }
+        }
+        // 队友 AI 推进并攻击附近敌人
+        for i in allies.indices {
+            let a = allies[i]
+            var nearest: Int? = nil
+            var nd: Float = 6
+            for (j, e) in enemies.enumerated() {
+                let d = dist(e.node.position, a.node.position)
+                if d < nd { nd = d; nearest = j }
+            }
+            if let j = nearest {
+                enemies[j].hp -= Int(Double(a.atk) * dt)
+                if enemies[j].hp <= 0 {
+                    let e = enemies.remove(at: j)
+                    e.node.removeFromParentNode()
+                    if e.kind == "crystal" { gameOver = true; onEnd?(true, kills, deaths) }
+                }
+            } else {
+                let goal = SCNVector3(35, 0, a.laneZ)
+                let gd = max(dist(goal, a.node.position), 0.01)
+                a.node.position.x += (goal.x - a.node.position.x) / gd * 2.8 * Float(dt)
+                a.node.position.z += (goal.z - a.node.position.z) / gd * 2.8 * Float(dt)
+                a.node.position.y = abs(sin(walkPhase + Float(i) * 1.7)) * 0.12
+            }
+        }
+        onHUD?(hp, maxHp, gold, level, kills, deaths, Int(max(cdUlt, 0)))
+    }
+    func stop() { timer?.invalidate() }
+}
+
+struct MOBA3DView: UIViewRepresentable {
+    var controller: MOBA3DController
+    func makeUIView(context: Context) -> SCNView {
+        let v = SCNView()
+        v.scene = controller.scene
+        v.antialiasingMode = .multisampling4X
+        v.preferredFramesPerSecond = 60
+        return v
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
 }
