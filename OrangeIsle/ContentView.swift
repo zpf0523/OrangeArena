@@ -874,11 +874,11 @@ struct GameScreen: View {
                                 let len = max(sqrt(dx*dx + dy*dy), 1)
                                 let capped = min(len, 48)
                                 joyOffset = CGSize(width: dx / len * capped, height: dy / len * capped)
-                                controller?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
+                                scene?.moveVec = CGVector(dx: dx / len, dy: -dy / len)
                             }
                             .onEnded { _ in
                                 joyOffset = .zero
-                                controller?.moveVec = .zero
+                                scene?.moveVec = .zero
                             })
                         .padding(.leading, 90).padding(.bottom, 26)
                         Spacer()
